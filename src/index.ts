@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { fileURLToPath } from "node:url";
+import {z} from "zod";
 
 const BRIGHTSPACE_BASE_URL = "https://avenue.cllmcmaster.ca";
 const USER_AGENT = "brightspace-app/1.0";
@@ -78,7 +79,7 @@ function createServer(page: Page) {
         "list-all-courses",
         {
             description: "Get the list of all courses you've ever been enrolled in",
-            inputSchema: {},
+            inputSchema: z.object({}),
         },
         async (_args: Record<string, never>, _ctx) => {
             const courseListFetchError = {
