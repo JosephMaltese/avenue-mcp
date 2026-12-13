@@ -56,54 +56,6 @@ async function getCourseListResponse(page: Page): Promise<CourseListResponse | n
     return await makeBrightspaceRequest<CourseListResponse>(page, "/d2l/api/lp/1.64/enrollments/myenrollments/");
 }
 
-interface AlertFeature {
-    properties: {
-        event?: string;
-        areaDesc?: string;
-        severity?: string;
-        status?: string;
-        headline?: string;
-    };
-}
-
-// Format alert data
-function formatAlert(feature: AlertFeature): string {
-    const props = feature.properties;
-    return [
-        `Event: ${props.event || "Unknown"}`,
-        `Area: ${props.areaDesc || "Unknown"}`,
-        `Severity: ${props.severity || "Unknown"}`,
-        `Status: ${props.status || "Unknown"}`,
-        `Headline: ${props.headline || "No headline"}`,
-        "---",
-    ].join("\n");
-}
-
-interface ForecastPeriod {
-    name?: string;
-    temperature?: number;
-    temperatureUnit?: string;
-    windSpeed?: string;
-    windDirection?: string;
-    shortForecast?: string;
-}
-
-interface AlertsResponse {
-    features: AlertFeature[];
-}
-
-interface PointsResponse {
-    properties: {
-        forecast?: string;
-    };
-}
-
-interface ForecastResponse {
-    properties: {
-        periods: ForecastPeriod[];
-    };
-}
-
 
 // Build a server instance and register its tools. serveStdio calls this
 // whenever it needs an instance, so every call must return a fresh one.
