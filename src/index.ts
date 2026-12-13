@@ -1,10 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { chromium, type BrowserContext, type Page } from "playwright";
-import { z } from "zod";
+import { fileURLToPath } from "node:url";
 
 const BRIGHTSPACE_BASE_URL = "https://avenue.cllmcmaster.ca";
 const USER_AGENT = "brightspace-app/1.0";
+const BROWSER_PROFILE_DIR = fileURLToPath(new URL("../.avenue-profile/", import.meta.url));
 
 interface CourseListResponse {
     PagingInfo?: any;
@@ -22,13 +23,21 @@ interface Course {
 }
 
 async function openAvenue(): Promise<{ context: BrowserContext; page: Page }> {
-    const context = await chromium.launchPersistentContext(".avenue-profile", {
+    const context = await chromium.launchPersistentContext(BROWSER_PROFILE_DIR, {
         headless: false,
     });
 
     const page = context.pages()[0] ?? await context.newPage();
     await page.goto(BRIGHTSPACE_BASE_URL);
     return { context, page };
+}
+
+function formatCourse(course: Course): string {
+    return [
+        `Id: ${course.Id || "Unknown"}`,
+        `Name: ${course.Name || "Unknown"}`,
+        `Code: ${course.Code || "Unknown"}`
+    ].join("\n");
 }
 
 // Helper function for making NWS API requests
@@ -53,72 +62,57 @@ async function makeBrightspaceRequest<T>(page: Page, url: string): Promise<T | n
 }
 
 async function getCourseListResponse(page: Page): Promise<CourseListResponse | null> {
-    return await makeBrightspaceRequest<CourseListResponse>(page, "/d2l/api/lp/1.64/enrollments/myenrollments/");
+    return await makeBrightspaceRequest<CourseListResponse>(page, BRIGHTSPACE_BASE_URL + "/d2l/api/lp/1.64/enrollments/myenrollments/");
 }
 
 
 // Build a server instance and register its tools. serveStdio calls this
 // whenever it needs an instance, so every call must return a fresh one.
-function createServer() {
+function createServer(page: Page) {
     const server = new McpServer({
-        name: "weather",
+        name: "avenue",
         version: "1.0.0",
     });
 
     server.registerTool(
-        "list-courses",
+        "list-all-courses",
         {
-            description: "Get weather alerts for a state",
-            inputSchema: z.object({
-                state: z
-                    .string()
-                    .length(2)
-                    .describe("Two-letter state code (e.g. CA, NY)"),
-            }),
+            description: "Get the list of all courses you've ever been enrolled in",
+            inputSchema: {},
         },
-        async ({ state }) => {
-            const stateCode = state.toUpperCase();
-            const alertsUrl = `${BRIGHTSPACE_BASE_URL}/d2l/api/lp/1.64/enrollments/myenrollments/`;
-            //const alertsData = await makeBrightspaceRequest<AlertsResponse>(alertsUrl);
-
-            // if (!alertsData) {
-            //     return {
-            //         content: [
-            //             {
-            //                 type: "text",
-            //                 text: "Failed to retrieve alerts data",
-            //             },
-            //         ],
-            //         isError: true,
-            //     };
-            // }
-
-            // const features = alertsData.features || [];
-            // if (!features.length) {
-            //     return {
-            //         content: [
-            //             {
-            //                 type: "text",
-            //                 text: `No active alerts for ${stateCode}`,
-            //             },
-            //         ],
-            //     };
-            // }
-
-            // const formattedAlerts = features.map(formatAlert);
-            // const alertsText = `Active alerts for ${stateCode}:\n\n${formattedAlerts.join("\n")}`;
-
-            // return {
-            //     content: [
-            //         {
-            //             type: "text",
-            //             text: alertsText,
-            //         },
-            //     ],
-            // };
-            return {
-                content: []
+        async (_args: Record<string, never>, _ctx) => {
+            const courseListFetchError = {
+                content: [
+                    {
+                        type: "text" as const,
+                        text: "Failed to retrieve alerts data",
+                    }
+                ],
+                isError: true,
+            };
+            const courseListResponse = await getCourseListResponse(page);
+            if (!courseListResponse) {
+                return courseListFetchError;
             }
+
+            const courseListItems = courseListResponse?.Items;
+
+            if (!courseListItems) {
+                return courseListFetchError;
+            }
+
+            const courseList = courseListItems.map((course: CourseWrapper) => course.OrgUnit);
+            const formattedCourses = courseList.map(formatCourse);
+            const coursesText = `All courses:\n\n${formattedCourses.join("\n")}`;
+
+            return {
+                content: [
+                    {
+                        type: "text" as const,
+                        text: coursesText,
+                    },
+                ],
+            };
         },
     );
 
@@ -223,22 +217,25 @@ function createServer() {
     return server;
 }
 
+const { context, page } = await openAvenue();
 
-serveStdio(createServer, {
-    onerror: (error) => console.error("Weather MCP Server error:", error),
+console.error("Sign in to Avenue in the browser window...");
+await page.waitForURL(
+    url =>
+        url.hostname === "avenue.cllmcmaster.ca" &&
+        (url.pathname === "/d2l/home" || url.pathname.startsWith("/d2l/home/")),
+    { timeout: 0 },
+);
+
+const handle = serveStdio(() => createServer(page), {
+    onerror: (error) => console.error("Avenue MCP Server error:", error),
 });
-console.error("Weather MCP Server running on stdio");
+console.error("Avenue MCP Server running on stdio");
 
-// const { context, page } = await openAvenue();
-//
-// console.error("Sign in to Avenue in the browser window...");
-// await page.waitForURL(
-//     url =>
-//         url.hostname === "avenue.cllmcmaster.ca" &&
-//         (url.pathname === "/d2l/home" || url.pathname.startsWith("/d2l/home/")),
-//     { timeout: 0 },
-// );
-//
-// const courses = await makeBrightspaceRequest<any>(page, "/d2l/api/lp/1.64/enrollments/myenrollments/");
-// console.error(JSON.stringify(courses, null, 2));
-// await context.close();
+async function shutdown() {
+    await handle.close();
+    await context.close();
+}
+
+process.once("SIGINT", () => void shutdown());
+process.once("SIGTERM", () => void shutdown());
