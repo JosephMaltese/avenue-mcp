@@ -1,26 +1,38 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { chromium, type BrowserContext, type Page } from "playwright";
 import { z } from "zod";
 
-const NWS_API_BASE = "https://api.weather.gov";
-const USER_AGENT = "weather-app/1.0";
+const BRIGHTSPACE_BASE_URL = "https://avenue.cllmcmaster.ca";
+const USER_AGENT = "brightspace-app/1.0";
 
+async function openAvenue(): Promise<{ context: BrowserContext; page: Page }> {
+    const context = await chromium.launchPersistentContext(".avenue-profile", {
+        headless: false,
+    });
+
+    const page = context.pages()[0] ?? await context.newPage();
+    await page.goto(BRIGHTSPACE_BASE_URL);
+    return { context, page };
+}
 
 // Helper function for making NWS API requests
-async function makeNWSRequest<T>(url: string): Promise<T | null> {
-    const headers = {
-        "User-Agent": USER_AGENT,
-        Accept: "application/geo+json",
-    };
+async function makeBrightspaceRequest<T>(page: Page, url: string): Promise<T | null> {
 
     try {
-        const response = await fetch(url, { headers });
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        return (await response.json()) as T;
+        return page.evaluate(async ({ url, headers}) => {
+            console.log("URL:", url);
+            const response = await fetch(url, { headers });
+
+            if (!response.ok) {
+                throw new Error(`Avenue returned HTTP ${response.status}`);
+            }
+
+            return (await response.json()) as T;
+        },
+        { url, headers: {"User-Agent": USER_AGENT, Accept: "application/json" }})
     } catch (error) {
-        console.error("Error making NWS request:", error);
+        console.error("Error making Brightspace request:", error);
         return null;
     }
 }
@@ -83,7 +95,7 @@ function createServer() {
     });
 
     server.registerTool(
-        "get_alerts",
+        "list-courses",
         {
             description: "Get weather alerts for a state",
             inputSchema: z.object({
@@ -95,144 +107,147 @@ function createServer() {
         },
         async ({ state }) => {
             const stateCode = state.toUpperCase();
-            const alertsUrl = `${NWS_API_BASE}/alerts/active?area=${stateCode}`;
-            const alertsData = await makeNWSRequest<AlertsResponse>(alertsUrl);
+            const alertsUrl = `${BRIGHTSPACE_BASE_URL}/d2l/api/lp/1.64/enrollments/myenrollments/`;
+            //const alertsData = await makeBrightspaceRequest<AlertsResponse>(alertsUrl);
 
-            if (!alertsData) {
-                return {
-                    content: [
-                        {
-                            type: "text",
-                            text: "Failed to retrieve alerts data",
-                        },
-                    ],
-                    isError: true,
-                };
-            }
+            // if (!alertsData) {
+            //     return {
+            //         content: [
+            //             {
+            //                 type: "text",
+            //                 text: "Failed to retrieve alerts data",
+            //             },
+            //         ],
+            //         isError: true,
+            //     };
+            // }
 
-            const features = alertsData.features || [];
-            if (!features.length) {
-                return {
-                    content: [
-                        {
-                            type: "text",
-                            text: `No active alerts for ${stateCode}`,
-                        },
-                    ],
-                };
-            }
+            // const features = alertsData.features || [];
+            // if (!features.length) {
+            //     return {
+            //         content: [
+            //             {
+            //                 type: "text",
+            //                 text: `No active alerts for ${stateCode}`,
+            //             },
+            //         ],
+            //     };
+            // }
 
-            const formattedAlerts = features.map(formatAlert);
-            const alertsText = `Active alerts for ${stateCode}:\n\n${formattedAlerts.join("\n")}`;
+            // const formattedAlerts = features.map(formatAlert);
+            // const alertsText = `Active alerts for ${stateCode}:\n\n${formattedAlerts.join("\n")}`;
 
+            // return {
+            //     content: [
+            //         {
+            //             type: "text",
+            //             text: alertsText,
+            //         },
+            //     ],
+            // };
             return {
-                content: [
-                    {
-                        type: "text",
-                        text: alertsText,
-                    },
-                ],
-            };
+                content: []
+            }
         },
     );
 
-    server.registerTool(
-        "get_forecast",
-        {
-            description: "Get weather forecast for a location",
-            inputSchema: z.object({
-                latitude: z
-                    .number()
-                    .min(-90)
-                    .max(90)
-                    .describe("Latitude of the location"),
-                longitude: z
-                    .number()
-                    .min(-180)
-                    .max(180)
-                    .describe("Longitude of the location"),
-            }),
-        },
-        async ({ latitude, longitude }) => {
-            // Get grid point data
-            const pointsUrl = `${NWS_API_BASE}/points/${latitude.toFixed(4)},${longitude.toFixed(4)}`;
-            const pointsData = await makeNWSRequest<PointsResponse>(pointsUrl);
-
-            if (!pointsData) {
-                return {
-                    content: [
-                        {
-                            type: "text",
-                            text: `Failed to retrieve grid point data for coordinates: ${latitude}, ${longitude}. This location may not be supported by the NWS API (only US locations are supported).`,
-                        },
-                    ],
-                    isError: true,
-                };
-            }
-
-            const forecastUrl = pointsData.properties?.forecast;
-            if (!forecastUrl) {
-                return {
-                    content: [
-                        {
-                            type: "text",
-                            text: "Failed to get forecast URL from grid point data",
-                        },
-                    ],
-                    isError: true,
-                };
-            }
-
-            // Get forecast data
-            const forecastData = await makeNWSRequest<ForecastResponse>(forecastUrl);
-            if (!forecastData) {
-                return {
-                    content: [
-                        {
-                            type: "text",
-                            text: "Failed to retrieve forecast data",
-                        },
-                    ],
-                    isError: true,
-                };
-            }
-
-            const periods = forecastData.properties?.periods || [];
-            if (periods.length === 0) {
-                return {
-                    content: [
-                        {
-                            type: "text",
-                            text: "No forecast periods available",
-                        },
-                    ],
-                    isError: true,
-                };
-            }
-
-            // Format forecast periods
-            const formattedForecast = periods.map((period: ForecastPeriod) =>
-                [
-                    `${period.name || "Unknown"}:`,
-                    `Temperature: ${period.temperature ?? "Unknown"}°${period.temperatureUnit || "F"}`,
-                    `Wind: ${period.windSpeed || "Unknown"} ${period.windDirection || ""}`,
-                    `${period.shortForecast || "No forecast available"}`,
-                    "---",
-                ].join("\n"),
-            );
-
-            const forecastText = `Forecast for ${latitude}, ${longitude}:\n\n${formattedForecast.join("\n")}`;
-
-            return {
-                content: [
-                    {
-                        type: "text",
-                        text: forecastText,
-                    },
-                ],
-            };
-        },
-    );
+    // server.registerTool(
+    //     "get_forecast",
+    //     {
+    //         description: "Get weather forecast for a location",
+    //         inputSchema: z.object({
+    //             latitude: z
+    //                 .number()
+    //                 .min(-90)
+    //                 .max(90)
+    //                 .describe("Latitude of the location"),
+    //             longitude: z
+    //                 .number()
+    //                 .min(-180)
+    //                 .max(180)
+    //                 .describe("Longitude of the location"),
+    //         }),
+    //     },
+    //     async ({ latitude, longitude }) => {
+    //         // Get grid point data
+    //         const pointsUrl = `${NWS_API_BASE}/points/${latitude.toFixed(4)},${longitude.toFixed(4)}`;
+    //         const pointsData = await makeNWSRequest<PointsResponse>(pointsUrl);
+    //
+    //         if (!pointsData) {
+    //             return {
+    //                 content: [
+    //                     {
+    //                         type: "text",
+    //                         text: `Failed to retrieve grid point data for coordinates: ${latitude}, ${longitude}. This location may not be supported by the NWS API (only US locations are supported).`,
+    //                     },
+    //                 ],
+    //                 isError: true,
+    //             };
+    //         }
+    //
+    //         const forecastUrl = pointsData.properties?.forecast;
+    //         if (!forecastUrl) {
+    //             return {
+    //                 content: [
+    //                     {
+    //                         type: "text",
+    //                         text: "Failed to get forecast URL from grid point data",
+    //                     },
+    //                 ],
+    //                 isError: true,
+    //             };
+    //         }
+    //
+    //         // Get forecast data
+    //         const forecastData = await makeNWSRequest<ForecastResponse>(forecastUrl);
+    //         if (!forecastData) {
+    //             return {
+    //                 content: [
+    //                     {
+    //                         type: "text",
+    //                         text: "Failed to retrieve forecast data",
+    //                     },
+    //                 ],
+    //                 isError: true,
+    //             };
+    //         }
+    //
+    //         const periods = forecastData.properties?.periods || [];
+    //         if (periods.length === 0) {
+    //             return {
+    //                 content: [
+    //                     {
+    //                         type: "text",
+    //                         text: "No forecast periods available",
+    //                     },
+    //                 ],
+    //                 isError: true,
+    //             };
+    //         }
+    //
+    //         // Format forecast periods
+    //         const formattedForecast = periods.map((period: ForecastPeriod) =>
+    //             [
+    //                 `${period.name || "Unknown"}:`,
+    //                 `Temperature: ${period.temperature ?? "Unknown"}°${period.temperatureUnit || "F"}`,
+    //                 `Wind: ${period.windSpeed || "Unknown"} ${period.windDirection || ""}`,
+    //                 `${period.shortForecast || "No forecast available"}`,
+    //                 "---",
+    //             ].join("\n"),
+    //         );
+    //
+    //         const forecastText = `Forecast for ${latitude}, ${longitude}:\n\n${formattedForecast.join("\n")}`;
+    //
+    //         return {
+    //             content: [
+    //                 {
+    //                     type: "text",
+    //                     text: forecastText,
+    //                 },
+    //             ],
+    //         };
+    //     },
+    // );
 
     return server;
 }
@@ -242,3 +257,17 @@ serveStdio(createServer, {
     onerror: (error) => console.error("Weather MCP Server error:", error),
 });
 console.error("Weather MCP Server running on stdio");
+
+// const { context, page } = await openAvenue();
+//
+// console.error("Sign in to Avenue in the browser window...");
+// await page.waitForURL(
+//     url =>
+//         url.hostname === "avenue.cllmcmaster.ca" &&
+//         (url.pathname === "/d2l/home" || url.pathname.startsWith("/d2l/home/")),
+//     { timeout: 0 },
+// );
+//
+// const courses = await makeBrightspaceRequest<any>(page, "/d2l/api/lp/1.64/enrollments/myenrollments/");
+// console.error(JSON.stringify(courses, null, 2));
+// await context.close();
