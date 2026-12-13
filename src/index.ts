@@ -23,6 +23,12 @@ interface Course {
     Code?: string;
 }
 
+interface Grade {
+    PointsNumerator?: number;
+    PointsDenominator?: number;
+    GradeObjectName?: string;
+}
+
 async function openAvenue(): Promise<{ context: BrowserContext; page: Page }> {
     const context = await chromium.launchPersistentContext(BROWSER_PROFILE_DIR, {
         headless: false,
