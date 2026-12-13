@@ -6,6 +6,21 @@ import { z } from "zod";
 const BRIGHTSPACE_BASE_URL = "https://avenue.cllmcmaster.ca";
 const USER_AGENT = "brightspace-app/1.0";
 
+interface CourseListResponse {
+    PagingInfo?: any;
+    Items?: CourseWrapper[];
+}
+
+interface CourseWrapper {
+    OrgUnit: Course
+}
+
+interface Course {
+    Id?: string;
+    Name?: string;
+    Code?: string;
+}
+
 async function openAvenue(): Promise<{ context: BrowserContext; page: Page }> {
     const context = await chromium.launchPersistentContext(".avenue-profile", {
         headless: false,
@@ -35,6 +50,10 @@ async function makeBrightspaceRequest<T>(page: Page, url: string): Promise<T | n
         console.error("Error making Brightspace request:", error);
         return null;
     }
+}
+
+async function getCourseListResponse(page: Page): Promise<CourseListResponse | null> {
+    return await makeBrightspaceRequest<CourseListResponse>(page, "/d2l/api/lp/1.64/enrollments/myenrollments/");
 }
 
 interface AlertFeature {
