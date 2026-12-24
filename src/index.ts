@@ -28,6 +28,28 @@ interface Grade {
     DisplayedGrade?: string;
 }
 
+interface CourseContentResponse {
+    Modules: CourseModule[]
+}
+
+interface CourseModule {
+    ModuleId: number;
+    Title: string;
+    Modules: CourseModule[];
+    Topics: CourseTopic[];
+    LastModifiedDate: string;
+}
+
+interface CourseTopic {
+    ActivityId: string;
+    LastModifiedDate: string;
+    TopicId: number;
+    Identifier: string;
+    TypeIdentifier: string;
+    Title: string;
+    Url: string;
+}
+
 async function openAvenue(): Promise<{ context: BrowserContext; page: Page }> {
     const context = await chromium.launchPersistentContext(BROWSER_PROFILE_DIR, {
         headless: false,
@@ -46,12 +68,49 @@ function formatCourse(course: Course): string {
     ].join("\n");
 }
 
+function formatCourseModule(module: CourseModule, level = 0): string {
+    const indent = "  ".repeat(level);
+    const lines = [
+        `${indent}- ${module.Title || "Untitled module"} (module ID: ${module.ModuleId})`,
+        `${indent}  Last modified: ${module.LastModifiedDate || "Unknown"}`,
+    ];
+
+    if (module.Topics.length > 0) {
+        lines.push(`${indent}  Topics:`);
+        lines.push(
+            ...module.Topics.map((topic) => formatCourseTopic(topic, level + 2)),
+        );
+    }
+
+    if (module.Modules.length > 0) {
+        lines.push(`${indent}  Submodules:`);
+        lines.push(
+            ...module.Modules.map((submodule) =>
+                formatCourseModule(submodule, level + 2),
+            ),
+        );
+    }
+
+    return lines.join("\n");
+}
+
+function formatCourseTopic(topic: CourseTopic, level: number): string {
+    const indent = "  ".repeat(level);
+
+    return [
+        `${indent}- ${topic.Title || "Untitled topic"} (topic ID: ${topic.TopicId})`,
+        `${indent}  Type: ${topic.TypeIdentifier || "Unknown"}`,
+        `${indent}  URL: ${topic.Url || "Unknown"}`,
+        `${indent}  Last modified: ${topic.LastModifiedDate || "Unknown"}`,
+    ].join("\n");
+}
+
 // Helper function for making NWS API requests
 async function makeBrightspaceRequest<T>(page: Page, url: string): Promise<T | null> {
 
     try {
         return page.evaluate(async ({ url, headers}) => {
-            console.log("URL:", url);
+            console.error("URL:", url);
             const response = await fetch(url, { headers });
 
             if (!response.ok) {
@@ -158,6 +217,33 @@ function createServer(page: Page) {
 
             const lines = grades.map((g) => `${g.GradeObjectName}: ${g.DisplayedGrade}`);
             return reply(`Grades for ${course.Name}:\n\n${lines.join("\n") || "No grades posted"}`);
+        },
+    );
+
+    server.registerTool(
+        "get-course-content",
+        {
+            description: "Get a complete module/topic outline for a course including titles, IDs, and content types. Requires the Course Id returned by list-all-courses",
+            inputSchema: z.object({
+                courseId: z.string().trim().min(1).describe("The Id of the course"),
+            }),
+        },
+        async ({ courseId }) => {
+            const reply = (text: string, isError: boolean = false) => ({
+                content: [{ type: "text" as const, text}],
+                isError,
+            });
+
+            if (!courseId) return reply("No course Id provided.", true);
+
+            const courseContentResponse = await makeBrightspaceRequest<CourseContentResponse>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/toc`);
+
+            if (!courseContentResponse) return reply("Course content is empty or invalid", true);
+
+            const formattedCourseContent = courseContentResponse.Modules.map((module) => formatCourseModule(module, 0)).join("\n");
+
+            const courseContentText = `Formatted Course Content for courseId ${courseId}:\n\n${formattedCourseContent}`;
+            return reply(courseContentText, false);
         },
     );
 
