@@ -3,62 +3,20 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { fileURLToPath } from "node:url";
 import {z} from "zod";
+import {
+    Course,
+    CourseContentResponse,
+    CourseListResponse,
+    CourseModule,
+    CourseTopic,
+    CourseWrapper,
+    Grade,
+    TopicDetails
+} from "./types.js";
 
 const BRIGHTSPACE_BASE_URL = "https://avenue.cllmcmaster.ca";
 const USER_AGENT = "brightspace-app/1.0";
 const BROWSER_PROFILE_DIR = fileURLToPath(new URL("../.avenue-profile/", import.meta.url));
-
-interface CourseListResponse {
-    PagingInfo?: any;
-    Items?: CourseWrapper[];
-}
-
-interface CourseWrapper {
-    OrgUnit: Course
-}
-
-interface Course {
-    Id?: string;
-    Name?: string;
-    Code?: string;
-}
-
-interface Grade {
-    GradeObjectName?: string;
-    DisplayedGrade?: string;
-}
-
-interface CourseContentResponse {
-    Modules: CourseModule[]
-}
-
-interface CourseModule {
-    ModuleId: number;
-    Title: string;
-    Modules: CourseModule[];
-    Topics: CourseTopic[];
-    LastModifiedDate: string;
-}
-
-interface CourseTopic {
-    ActivityId: string;
-    LastModifiedDate: string;
-    TopicId: number;
-    Identifier: string;
-    TypeIdentifier: string;
-    Title: string;
-    Url: string;
-}
-
-interface TopicDetails {
-    Description: { Text: string };
-    Url: string;
-    Title: string;
-    ShortTitle: string;
-    LastModifiedDate: string;
-    TopicType: number;
-    Type: number;
-}
 
 async function openAvenue(): Promise<{ context: BrowserContext; page: Page }> {
     const context = await chromium.launchPersistentContext(BROWSER_PROFILE_DIR, {
