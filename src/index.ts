@@ -3,52 +3,20 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { fileURLToPath } from "node:url";
 import {z} from "zod";
+import {
+    Course,
+    CourseContentResponse,
+    CourseListResponse,
+    CourseModule,
+    CourseTopic,
+    CourseWrapper,
+    Grade,
+    TopicDetails
+} from "./types.js";
 
 const BRIGHTSPACE_BASE_URL = "https://avenue.cllmcmaster.ca";
 const USER_AGENT = "brightspace-app/1.0";
 const BROWSER_PROFILE_DIR = fileURLToPath(new URL("../.avenue-profile/", import.meta.url));
-
-interface CourseListResponse {
-    PagingInfo?: any;
-    Items?: CourseWrapper[];
-}
-
-interface CourseWrapper {
-    OrgUnit: Course
-}
-
-interface Course {
-    Id?: string;
-    Name?: string;
-    Code?: string;
-}
-
-interface Grade {
-    GradeObjectName?: string;
-    DisplayedGrade?: string;
-}
-
-interface CourseContentResponse {
-    Modules: CourseModule[]
-}
-
-interface CourseModule {
-    ModuleId: number;
-    Title: string;
-    Modules: CourseModule[];
-    Topics: CourseTopic[];
-    LastModifiedDate: string;
-}
-
-interface CourseTopic {
-    ActivityId: string;
-    LastModifiedDate: string;
-    TopicId: number;
-    Identifier: string;
-    TypeIdentifier: string;
-    Title: string;
-    Url: string;
-}
 
 async function openAvenue(): Promise<{ context: BrowserContext; page: Page }> {
     const context = await chromium.launchPersistentContext(BROWSER_PROFILE_DIR, {
@@ -102,6 +70,18 @@ function formatCourseTopic(topic: CourseTopic, level: number): string {
         `${indent}  Type: ${topic.TypeIdentifier || "Unknown"}`,
         `${indent}  URL: ${topic.Url || "Unknown"}`,
         `${indent}  Last modified: ${topic.LastModifiedDate || "Unknown"}`,
+    ].join("\n");
+}
+
+function formatTopicDetails(topicDetails: TopicDetails) {
+    return [
+        `Description: ${topicDetails.Description.Text}`,
+        `Url: ${topicDetails.Url}`,
+        `Title: ${topicDetails.Title}`,
+        `ShortTitle: ${topicDetails.ShortTitle}`,
+        `LastModifiedDate: ${topicDetails.LastModifiedDate}`,
+        `TopicType: ${topicDetails.TopicType}`,
+        `Type: ${topicDetails.Type}`
     ].join("\n");
 }
 
@@ -246,6 +226,37 @@ function createServer(page: Page) {
             return reply(courseContentText, false);
         },
     );
+
+    server.registerTool(
+        'read-course-topic',
+        {
+            description: "Get the details of a specific topic, including its file if the topic is a file. Requires the course Id returned by list-all-courses and the topic Id returned by get-course-content.",
+            inputSchema: z.object({
+                courseId: z.string().trim().min(1).describe("Course Id"),
+                topicId: z.string().trim().min(1).describe("Topic Id")
+            }),
+        },
+        async ({ courseId, topicId }) => {
+            const reply = (text: string, isError: boolean = false) => ({
+                content: [{ type: "text" as const, text}],
+                isError,
+            });
+
+            if (!courseId || !topicId) return reply("Course Id or Topic Id was not provided.", true);
+
+            const topicDetailsResponse = await makeBrightspaceRequest<TopicDetails>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/topics/${topicId}`);
+
+            if (!topicDetailsResponse) return reply("The returned topic details was empty.", true);
+
+            const topicDetailsText = "Topic Details:\n\n" + formatTopicDetails(topicDetailsResponse);
+
+            return reply(topicDetailsText, false);
+
+            // if (topicDetailsResponse.Url && topicDetailsResponse.Url !== '') {
+            //     const topicFile = await makeBrightspaceRequest<>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/topics/${topicId}/file`)
+            // }
+        },
+    )
 
     return server;
 }
