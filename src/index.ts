@@ -86,7 +86,7 @@ function formatTopicDetails(topicDetails: TopicDetails) {
 }
 
 // Helper function for making NWS API requests
-async function makeBrightspaceRequest<T>(page: Page, url: string): Promise<T | null> {
+async function makeBrightspaceJsonRequest<T>(page: Page, url: string): Promise<T | null> {
 
     try {
         return page.evaluate(async ({ url, headers}) => {
@@ -99,15 +99,78 @@ async function makeBrightspaceRequest<T>(page: Page, url: string): Promise<T | n
 
             return (await response.json()) as T;
         },
-        { url, headers: {"User-Agent": USER_AGENT, Accept: "application/json" }})
+        { url, headers: { "User-Agent": USER_AGENT, Accept: "application/json" }})
     } catch (error) {
-        console.error("Error making Brightspace request:", error);
+        console.error("Error making Brightspace JSON request:", error);
+        return null;
+    }
+}
+
+async function extractText(
+    bytes: Uint8Array,
+    contentType: string
+): Promise<string> {
+    const mime = contentType.split(";")[0].trim().toLowerCase();
+
+    switch (mime) {
+        case "application/pdf":
+            return extractPdfText(bytes);
+        case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+            return extractWordText(bytes);
+        case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+            return extractPowerPointText(bytes);
+        case "text/plain":
+            return new TextDecoder().decode(bytes);
+        default:
+            throw new Error(`Unsupported file type: ${mime}`);
+    }
+}
+
+// TODO: Implement
+function extractPdfText(bytes: Uint8Array): string {
+    return "";
+}
+
+// TODO: Implement
+function extractPowerPointText(bytes: Uint8Array): string {
+    return "";
+}
+
+// TODO: Implement
+function extractWordText(bytes: Uint8Array): string {
+    return "";
+}
+
+interface BrightSpaceFileResponse {
+    contentType: string | null;
+    bytes: Uint8Array;
+}
+async function makeBrightspaceFileRequest(page: Page, url: string): Promise<BrightSpaceFileResponse | null> {
+    try {
+        const { contentType, bytes } = await page.evaluate(async ({ url, headers }) => {
+            console.error("URL:", url);
+            const response = await fetch(url, { headers });
+
+            if (!response.ok) {
+                throw new Error(`Avenue returned HTTP ${response.status}`);
+            }
+
+            const contentType = response.headers.get("content-type");
+            const bytes = Array.from(new Uint8Array(await response.arrayBuffer()));
+            return { contentType, bytes }
+        },
+        { url, headers: { "User-Agent": USER_AGENT, Accept: "*/*" }});
+
+        const castedBytes = Uint8Array.from(bytes);
+        return { contentType, bytes: castedBytes };
+    } catch (error) {
+        console.error('Error making Brightspace File Request', error);
         return null;
     }
 }
 
 async function getCourseListResponse(page: Page): Promise<CourseListResponse | null> {
-    return await makeBrightspaceRequest<CourseListResponse>(page, BRIGHTSPACE_BASE_URL + "/d2l/api/lp/1.64/enrollments/myenrollments/");
+    return await makeBrightspaceJsonRequest<CourseListResponse>(page, BRIGHTSPACE_BASE_URL + "/d2l/api/lp/1.64/enrollments/myenrollments/");
 }
 
 
@@ -190,7 +253,7 @@ function createServer(page: Page) {
                 return reply(`Several courses match. Be more specific:\n${options}`, true);
             }
 
-            const grades = await makeBrightspaceRequest<
+            const grades = await makeBrightspaceJsonRequest<
                 Grade[]
             >(page, `/d2l/api/le/1.100/${course.Id}/grades/values/myGradeValues/`);
             if (!grades) return reply("Failed to retrieve grades", true);
@@ -216,7 +279,7 @@ function createServer(page: Page) {
 
             if (!courseId) return reply("No course Id provided.", true);
 
-            const courseContentResponse = await makeBrightspaceRequest<CourseContentResponse>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/toc`);
+            const courseContentResponse = await makeBrightspaceJsonRequest<CourseContentResponse>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/toc`);
 
             if (!courseContentResponse) return reply("Course content is empty or invalid", true);
 
@@ -244,17 +307,32 @@ function createServer(page: Page) {
 
             if (!courseId || !topicId) return reply("Course Id or Topic Id was not provided.", true);
 
-            const topicDetailsResponse = await makeBrightspaceRequest<TopicDetails>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/topics/${topicId}`);
+            const topicDetailsResponse = await makeBrightspaceJsonRequest<TopicDetails>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/topics/${topicId}`);
 
             if (!topicDetailsResponse) return reply("The returned topic details was empty.", true);
 
-            const topicDetailsText = "Topic Details:\n\n" + formatTopicDetails(topicDetailsResponse);
+            let topicFileBytes = null;
+            let contentType = null;
+            if (topicDetailsResponse.TopicType === 1) {
+                const res = await makeBrightspaceFileRequest(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/topics/${topicId}/file`);
+                if (res) {
+                    topicFileBytes = res.bytes;
+                    contentType = res.contentType;
+                }
+            }
+
+            let extractedFileText = null;
+            if (topicFileBytes && contentType) {
+                extractedFileText = extractText(topicFileBytes, contentType);
+            }
+
+            let topicDetailsText = "Topic Details:\n\n" + formatTopicDetails(topicDetailsResponse);
+
+            if (extractedFileText) {
+                topicDetailsText += `\nExtracted File text for file of type ${contentType}:\n\n ${extractedFileText}`;
+            }
 
             return reply(topicDetailsText, false);
-
-            // if (topicDetailsResponse.Url && topicDetailsResponse.Url !== '') {
-            //     const topicFile = await makeBrightspaceRequest<>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/topics/${topicId}/file`)
-            // }
         },
     )
 
