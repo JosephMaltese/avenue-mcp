@@ -3,52 +3,22 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { fileURLToPath } from "node:url";
 import {z} from "zod";
+import {
+    Course,
+    CourseContentResponse,
+    CourseListResponse,
+    CourseModule,
+    CourseTopic,
+    CourseWrapper,
+    Grade,
+    TopicDetails
+} from "./types.js";
+import {extractText} from "./extractors.js";
 
 const BRIGHTSPACE_BASE_URL = "https://avenue.cllmcmaster.ca";
 const USER_AGENT = "brightspace-app/1.0";
 const BROWSER_PROFILE_DIR = fileURLToPath(new URL("../.avenue-profile/", import.meta.url));
-
-interface CourseListResponse {
-    PagingInfo?: any;
-    Items?: CourseWrapper[];
-}
-
-interface CourseWrapper {
-    OrgUnit: Course
-}
-
-interface Course {
-    Id?: string;
-    Name?: string;
-    Code?: string;
-}
-
-interface Grade {
-    GradeObjectName?: string;
-    DisplayedGrade?: string;
-}
-
-interface CourseContentResponse {
-    Modules: CourseModule[]
-}
-
-interface CourseModule {
-    ModuleId: number;
-    Title: string;
-    Modules: CourseModule[];
-    Topics: CourseTopic[];
-    LastModifiedDate: string;
-}
-
-interface CourseTopic {
-    ActivityId: string;
-    LastModifiedDate: string;
-    TopicId: number;
-    Identifier: string;
-    TypeIdentifier: string;
-    Title: string;
-    Url: string;
-}
+const FILE_TOPIC_TYPE = 1;
 
 async function openAvenue(): Promise<{ context: BrowserContext; page: Page }> {
     const context = await chromium.launchPersistentContext(BROWSER_PROFILE_DIR, {
@@ -105,8 +75,20 @@ function formatCourseTopic(topic: CourseTopic, level: number): string {
     ].join("\n");
 }
 
+function formatTopicDetails(topicDetails: TopicDetails) {
+    return [
+        `Description: ${topicDetails.Description.Text}`,
+        `Url: ${topicDetails.Url}`,
+        `Title: ${topicDetails.Title}`,
+        `ShortTitle: ${topicDetails.ShortTitle}`,
+        `LastModifiedDate: ${topicDetails.LastModifiedDate}`,
+        `TopicType: ${topicDetails.TopicType}`,
+        `Type: ${topicDetails.Type}`
+    ].join("\n");
+}
+
 // Helper function for making NWS API requests
-async function makeBrightspaceRequest<T>(page: Page, url: string): Promise<T | null> {
+async function makeBrightspaceJsonRequest<T>(page: Page, url: string): Promise<T | null> {
 
     try {
         return page.evaluate(async ({ url, headers}) => {
@@ -119,15 +101,45 @@ async function makeBrightspaceRequest<T>(page: Page, url: string): Promise<T | n
 
             return (await response.json()) as T;
         },
-        { url, headers: {"User-Agent": USER_AGENT, Accept: "application/json" }})
+        { url, headers: { "User-Agent": USER_AGENT, Accept: "application/json" }})
     } catch (error) {
-        console.error("Error making Brightspace request:", error);
+        console.error("Error making Brightspace JSON request:", error);
+        return null;
+    }
+}
+
+interface BrightSpaceFileResponse {
+    contentType: string | null;
+    bytes: Uint8Array;
+    fileName: string | null;
+}
+async function makeBrightspaceFileRequest(page: Page, url: string): Promise<BrightSpaceFileResponse | null> {
+    try {
+        const { contentType, bytes, fileName } = await page.evaluate(async ({ url, headers }) => {
+            console.error("URL:", url);
+            const response = await fetch(url, { headers });
+
+            if (!response.ok) {
+                throw new Error(`Avenue returned HTTP ${response.status}`);
+            }
+
+            const contentType = response.headers.get("content-type");
+            const fileName = response.headers.get("content-disposition");
+            const bytes = Array.from(new Uint8Array(await response.arrayBuffer()));
+            return { contentType, bytes, fileName }
+        },
+        { url, headers: { "User-Agent": USER_AGENT, Accept: "*/*" }});
+
+        const castedBytes = Uint8Array.from(bytes);
+        return { contentType, bytes: castedBytes, fileName };
+    } catch (error) {
+        console.error('Error making Brightspace File Request', error);
         return null;
     }
 }
 
 async function getCourseListResponse(page: Page): Promise<CourseListResponse | null> {
-    return await makeBrightspaceRequest<CourseListResponse>(page, BRIGHTSPACE_BASE_URL + "/d2l/api/lp/1.64/enrollments/myenrollments/");
+    return await makeBrightspaceJsonRequest<CourseListResponse>(page, BRIGHTSPACE_BASE_URL + "/d2l/api/lp/1.64/enrollments/myenrollments/");
 }
 
 
@@ -210,9 +222,9 @@ function createServer(page: Page) {
                 return reply(`Several courses match. Be more specific:\n${options}`, true);
             }
 
-            const grades = await makeBrightspaceRequest<
+            const grades = await makeBrightspaceJsonRequest<
                 Grade[]
-            >(page, `/d2l/api/le/1.100/${course.Id}/grades/values/myGradeValues/`);
+            >(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${course.Id}/grades/values/myGradeValues/`);
             if (!grades) return reply("Failed to retrieve grades", true);
 
             const lines = grades.map((g) => `${g.GradeObjectName}: ${g.DisplayedGrade}`);
@@ -236,7 +248,7 @@ function createServer(page: Page) {
 
             if (!courseId) return reply("No course Id provided.", true);
 
-            const courseContentResponse = await makeBrightspaceRequest<CourseContentResponse>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/toc`);
+            const courseContentResponse = await makeBrightspaceJsonRequest<CourseContentResponse>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/toc`);
 
             if (!courseContentResponse) return reply("Course content is empty or invalid", true);
 
@@ -246,6 +258,68 @@ function createServer(page: Page) {
             return reply(courseContentText, false);
         },
     );
+
+    server.registerTool(
+        'read-course-topic',
+        {
+            description: "Get the details of a specific topic, including its file if the topic is a file. Requires the course Id returned by list-all-courses and the topic Id returned by get-course-content.",
+            inputSchema: z.object({
+                courseId: z.string().trim().min(1).describe("Course Id"),
+                topicId: z.string().trim().min(1).describe("Topic Id")
+            }),
+        },
+        async ({ courseId, topicId }) => {
+            const reply = (text: string, isError: boolean = false) => ({
+                content: [{ type: "text" as const, text}],
+                isError,
+            });
+
+            if (!courseId || !topicId) return reply("Course Id or Topic Id was not provided.", true);
+
+            const topicDetailsResponse = await makeBrightspaceJsonRequest<TopicDetails>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/topics/${topicId}`);
+
+            if (!topicDetailsResponse) return reply("The returned topic details was empty.", true);
+
+            let topicFileBytes = null;
+            let contentType = null;
+            let fileName = null;
+            if (topicDetailsResponse.TopicType === FILE_TOPIC_TYPE) {
+                const res = await makeBrightspaceFileRequest(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/topics/${topicId}/file`);
+                if (res) {
+                    topicFileBytes = res.bytes;
+                    contentType = res.contentType;
+                    fileName = res.fileName;
+                } else {
+                    return reply("Failed to download the topic file.", true);
+                }
+            }
+
+            let extractedFileText = null;
+            if (topicFileBytes && contentType) {
+                try {
+                    extractedFileText = await extractText(topicFileBytes, contentType);
+                } catch (error) {
+                    return reply(
+                        `Failed to extract file text: ${String(error)}`,
+                        true
+                    );
+                }
+            }
+
+            let topicDetailsText = "Topic Details:\n\n" + formatTopicDetails(topicDetailsResponse);
+
+            if (extractedFileText) {
+                if (fileName) {
+                    topicDetailsText += `\nExtracted File text for file '${fileName}' of type ${contentType}:\n\n`;
+                } else {
+                    topicDetailsText += `\nExtracted File text for file of type ${contentType}:\n\n`;
+                }
+                topicDetailsText += `${extractedFileText}`;
+            }
+
+            return reply(topicDetailsText, false);
+        },
+    )
 
     return server;
 }
