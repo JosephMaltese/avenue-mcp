@@ -18,6 +18,7 @@ import {extractText} from "./extractors.js";
 const BRIGHTSPACE_BASE_URL = "https://avenue.cllmcmaster.ca";
 const USER_AGENT = "brightspace-app/1.0";
 const BROWSER_PROFILE_DIR = fileURLToPath(new URL("../.avenue-profile/", import.meta.url));
+const FILE_TOPIC_TYPE = 1;
 
 async function openAvenue(): Promise<{ context: BrowserContext; page: Page }> {
     const context = await chromium.launchPersistentContext(BROWSER_PROFILE_DIR, {
@@ -223,7 +224,7 @@ function createServer(page: Page) {
 
             const grades = await makeBrightspaceJsonRequest<
                 Grade[]
-            >(page, `/d2l/api/le/1.100/${course.Id}/grades/values/myGradeValues/`);
+            >(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${course.Id}/grades/values/myGradeValues/`);
             if (!grades) return reply("Failed to retrieve grades", true);
 
             const lines = grades.map((g) => `${g.GradeObjectName}: ${g.DisplayedGrade}`);
@@ -282,18 +283,27 @@ function createServer(page: Page) {
             let topicFileBytes = null;
             let contentType = null;
             let fileName = null;
-            if (topicDetailsResponse.TopicType === 1) {
+            if (topicDetailsResponse.TopicType === FILE_TOPIC_TYPE) {
                 const res = await makeBrightspaceFileRequest(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/topics/${topicId}/file`);
                 if (res) {
                     topicFileBytes = res.bytes;
                     contentType = res.contentType;
                     fileName = res.fileName;
+                } else {
+                    return reply("Failed to download the topic file.", true);
                 }
             }
 
             let extractedFileText = null;
             if (topicFileBytes && contentType) {
-                extractedFileText = extractText(topicFileBytes, contentType);
+                try {
+                    extractedFileText = await extractText(topicFileBytes, contentType);
+                } catch (error) {
+                    return reply(
+                        `Failed to extract file text: ${String(error)}`,
+                        true
+                    );
+                }
             }
 
             let topicDetailsText = "Topic Details:\n\n" + formatTopicDetails(topicDetailsResponse);
