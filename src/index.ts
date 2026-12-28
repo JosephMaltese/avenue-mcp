@@ -13,6 +13,7 @@ import {
     Grade,
     TopicDetails
 } from "./types.js";
+import {extractText} from "./extractors.js";
 
 const BRIGHTSPACE_BASE_URL = "https://avenue.cllmcmaster.ca";
 const USER_AGENT = "brightspace-app/1.0";
@@ -106,48 +107,14 @@ async function makeBrightspaceJsonRequest<T>(page: Page, url: string): Promise<T
     }
 }
 
-async function extractText(
-    bytes: Uint8Array,
-    contentType: string
-): Promise<string> {
-    const mime = contentType.split(";")[0].trim().toLowerCase();
-
-    switch (mime) {
-        case "application/pdf":
-            return extractPdfText(bytes);
-        case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
-            return extractWordText(bytes);
-        case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
-            return extractPowerPointText(bytes);
-        case "text/plain":
-            return new TextDecoder().decode(bytes);
-        default:
-            throw new Error(`Unsupported file type: ${mime}`);
-    }
-}
-
-// TODO: Implement
-function extractPdfText(bytes: Uint8Array): string {
-    return "";
-}
-
-// TODO: Implement
-function extractPowerPointText(bytes: Uint8Array): string {
-    return "";
-}
-
-// TODO: Implement
-function extractWordText(bytes: Uint8Array): string {
-    return "";
-}
-
 interface BrightSpaceFileResponse {
     contentType: string | null;
     bytes: Uint8Array;
+    fileName: string | null;
 }
 async function makeBrightspaceFileRequest(page: Page, url: string): Promise<BrightSpaceFileResponse | null> {
     try {
-        const { contentType, bytes } = await page.evaluate(async ({ url, headers }) => {
+        const { contentType, bytes, fileName } = await page.evaluate(async ({ url, headers }) => {
             console.error("URL:", url);
             const response = await fetch(url, { headers });
 
@@ -156,13 +123,14 @@ async function makeBrightspaceFileRequest(page: Page, url: string): Promise<Brig
             }
 
             const contentType = response.headers.get("content-type");
+            const fileName = response.headers.get("content-disposition");
             const bytes = Array.from(new Uint8Array(await response.arrayBuffer()));
-            return { contentType, bytes }
+            return { contentType, bytes, fileName }
         },
         { url, headers: { "User-Agent": USER_AGENT, Accept: "*/*" }});
 
         const castedBytes = Uint8Array.from(bytes);
-        return { contentType, bytes: castedBytes };
+        return { contentType, bytes: castedBytes, fileName };
     } catch (error) {
         console.error('Error making Brightspace File Request', error);
         return null;
@@ -313,11 +281,13 @@ function createServer(page: Page) {
 
             let topicFileBytes = null;
             let contentType = null;
+            let fileName = null;
             if (topicDetailsResponse.TopicType === 1) {
                 const res = await makeBrightspaceFileRequest(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/content/topics/${topicId}/file`);
                 if (res) {
                     topicFileBytes = res.bytes;
                     contentType = res.contentType;
+                    fileName = res.fileName;
                 }
             }
 
@@ -329,7 +299,12 @@ function createServer(page: Page) {
             let topicDetailsText = "Topic Details:\n\n" + formatTopicDetails(topicDetailsResponse);
 
             if (extractedFileText) {
-                topicDetailsText += `\nExtracted File text for file of type ${contentType}:\n\n ${extractedFileText}`;
+                if (fileName) {
+                    topicDetailsText += `\nExtracted File text for file '${fileName}' of type ${contentType}:\n\n`;
+                } else {
+                    topicDetailsText += `\nExtracted File text for file of type ${contentType}:\n\n`;
+                }
+                topicDetailsText += `${extractedFileText}`;
             }
 
             return reply(topicDetailsText, false);
