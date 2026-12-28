@@ -4,16 +4,18 @@ import { chromium, type BrowserContext, type Page } from "playwright";
 import { fileURLToPath } from "node:url";
 import {z} from "zod";
 import {
-    Course,
     CourseContentResponse,
     CourseListResponse,
-    CourseModule,
-    CourseTopic,
     CourseWrapper,
     Grade,
     TopicDetails
 } from "./types.js";
 import {extractText} from "./extractors.js";
+import {
+    formatCourse,
+    formatCourseModule,
+    formatTopicDetails
+} from "./formatters.js";
 
 const BRIGHTSPACE_BASE_URL = "https://avenue.cllmcmaster.ca";
 const USER_AGENT = "brightspace-app/1.0";
@@ -28,63 +30,6 @@ async function openAvenue(): Promise<{ context: BrowserContext; page: Page }> {
     const page = context.pages()[0] ?? await context.newPage();
     await page.goto(BRIGHTSPACE_BASE_URL);
     return { context, page };
-}
-
-function formatCourse(course: Course): string {
-    return [
-        `Id: ${course.Id || "Unknown"}`,
-        `Name: ${course.Name || "Unknown"}`,
-        `Code: ${course.Code || "Unknown"}`
-    ].join("\n");
-}
-
-function formatCourseModule(module: CourseModule, level = 0): string {
-    const indent = "  ".repeat(level);
-    const lines = [
-        `${indent}- ${module.Title || "Untitled module"} (module ID: ${module.ModuleId})`,
-        `${indent}  Last modified: ${module.LastModifiedDate || "Unknown"}`,
-    ];
-
-    if (module.Topics.length > 0) {
-        lines.push(`${indent}  Topics:`);
-        lines.push(
-            ...module.Topics.map((topic) => formatCourseTopic(topic, level + 2)),
-        );
-    }
-
-    if (module.Modules.length > 0) {
-        lines.push(`${indent}  Submodules:`);
-        lines.push(
-            ...module.Modules.map((submodule) =>
-                formatCourseModule(submodule, level + 2),
-            ),
-        );
-    }
-
-    return lines.join("\n");
-}
-
-function formatCourseTopic(topic: CourseTopic, level: number): string {
-    const indent = "  ".repeat(level);
-
-    return [
-        `${indent}- ${topic.Title || "Untitled topic"} (topic ID: ${topic.TopicId})`,
-        `${indent}  Type: ${topic.TypeIdentifier || "Unknown"}`,
-        `${indent}  URL: ${topic.Url || "Unknown"}`,
-        `${indent}  Last modified: ${topic.LastModifiedDate || "Unknown"}`,
-    ].join("\n");
-}
-
-function formatTopicDetails(topicDetails: TopicDetails) {
-    return [
-        `Description: ${topicDetails.Description.Text}`,
-        `Url: ${topicDetails.Url}`,
-        `Title: ${topicDetails.Title}`,
-        `ShortTitle: ${topicDetails.ShortTitle}`,
-        `LastModifiedDate: ${topicDetails.LastModifiedDate}`,
-        `TopicType: ${topicDetails.TopicType}`,
-        `Type: ${topicDetails.Type}`
-    ].join("\n");
 }
 
 // Helper function for making NWS API requests
@@ -196,39 +141,24 @@ function createServer(page: Page) {
     server.registerTool(
         "get-grades",
         {
-            description: "Get my grades for a course, given its name or course code",
+            description: "Get the grades for a course, given its course Id. Requires the Id of the course returned by list-all-courses.",
             inputSchema: z.object({
-                courseName: z.string().trim().min(1).describe("Full or partial course name or code"),
+                courseId: z.string().trim().min(1).describe("Course Id"),
             }),
         },
-        async ({ courseName }) => {
+        async ({ courseId }) => {
             const reply = (text: string, isError = false) => ({
                 content: [{ type: "text" as const, text }],
                 isError,
             });
 
-            const courses = (await getCourseListResponse(page))?.Items?.map((c) => c.OrgUnit);
-            if (!courses) return reply("Failed to retrieve courses", true);
-
-            const query = courseName.toLowerCase();
-            const matches = courses.filter((c) =>
-                `${c.Name ?? ""} ${c.Code ?? ""}`.toLowerCase().includes(query),
-            );
-
-            const [course] = matches;
-            if (!course) return reply(`No course matches "${courseName}`, true);
-            if (matches.length > 1) {
-                const options = matches.map((c) => `${c.Name} (${c.Code})`).join("\n");
-                return reply(`Several courses match. Be more specific:\n${options}`, true);
-            }
-
             const grades = await makeBrightspaceJsonRequest<
                 Grade[]
-            >(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${course.Id}/grades/values/myGradeValues/`);
+            >(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/grades/values/myGradeValues/`);
             if (!grades) return reply("Failed to retrieve grades", true);
 
             const lines = grades.map((g) => `${g.GradeObjectName}: ${g.DisplayedGrade}`);
-            return reply(`Grades for ${course.Name}:\n\n${lines.join("\n") || "No grades posted"}`);
+            return reply(`Grades for course with Id ${courseId}:\n\n${lines.join("\n") || "No grades posted"}`);
         },
     );
 
