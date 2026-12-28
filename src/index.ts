@@ -196,39 +196,24 @@ function createServer(page: Page) {
     server.registerTool(
         "get-grades",
         {
-            description: "Get my grades for a course, given its name or course code",
+            description: "Get the grades for a course, given its course Id. Requires the Id of the course returned by list-all-courses.",
             inputSchema: z.object({
-                courseName: z.string().trim().min(1).describe("Full or partial course name or code"),
+                courseId: z.string().trim().min(1).describe("Course Id"),
             }),
         },
-        async ({ courseName }) => {
+        async ({ courseId }) => {
             const reply = (text: string, isError = false) => ({
                 content: [{ type: "text" as const, text }],
                 isError,
             });
 
-            const courses = (await getCourseListResponse(page))?.Items?.map((c) => c.OrgUnit);
-            if (!courses) return reply("Failed to retrieve courses", true);
-
-            const query = courseName.toLowerCase();
-            const matches = courses.filter((c) =>
-                `${c.Name ?? ""} ${c.Code ?? ""}`.toLowerCase().includes(query),
-            );
-
-            const [course] = matches;
-            if (!course) return reply(`No course matches "${courseName}`, true);
-            if (matches.length > 1) {
-                const options = matches.map((c) => `${c.Name} (${c.Code})`).join("\n");
-                return reply(`Several courses match. Be more specific:\n${options}`, true);
-            }
-
             const grades = await makeBrightspaceJsonRequest<
                 Grade[]
-            >(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${course.Id}/grades/values/myGradeValues/`);
+            >(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/grades/values/myGradeValues/`);
             if (!grades) return reply("Failed to retrieve grades", true);
 
             const lines = grades.map((g) => `${g.GradeObjectName}: ${g.DisplayedGrade}`);
-            return reply(`Grades for ${course.Name}:\n\n${lines.join("\n") || "No grades posted"}`);
+            return reply(`Grades for course with Id ${courseId}:\n\n${lines.join("\n") || "No grades posted"}`);
         },
     );
 
