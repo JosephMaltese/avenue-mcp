@@ -1,5 +1,7 @@
 import { PDFParse } from "pdf-parse";
 import mammoth from "mammoth";
+import JSZip from "jszip";
+import { DOMParser } from "@xmldom/xmldom";
 
 export async function extractText(
     bytes: Uint8Array,
@@ -36,7 +38,34 @@ export async function extractWordText(bytes: Uint8Array): Promise<string> {
     return result.value;
 }
 
-// TODO: Implement
-export function extractPowerPointText(bytes: Uint8Array): string {
-    return "";
+export async function extractPowerPointText(bytes: Uint8Array): Promise<string> {
+    const zip = await JSZip.loadAsync(bytes);
+
+    const slides = Object.keys(zip.files)
+        .filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+        .sort((a, b) => {
+            const slideA = Number(a.match(/slide(\d+)/)![1]);
+            const slideB = Number(b.match(/slide(\d+)/)![1]);
+            return slideA - slideB;
+        });
+
+    const results: string[] = [];
+
+    for (const slide of slides) {
+        const xml = await zip.file(slide)!.async("string");
+        const doc = new DOMParser().parseFromString(xml, "text/xml");
+
+        const textNodes = doc.getElementsByTagNameNS(
+            "http://schemas.openxmlformats.org/drawingml/2006/main",
+            "t"
+        );
+
+        const text = Array.from(textNodes)
+            .map(node => node.textContent ?? "")
+            .join(" ");
+
+        results.push(text);
+    }
+
+    return results.join("\n\n");
 }
