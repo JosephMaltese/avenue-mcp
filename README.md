@@ -39,6 +39,8 @@ npm run setup
 
 The setup script adds or updates the `avenue` entry in the existing `mcpServers` section. Other entries are preserved.
 
+On Linux, setup also copies the current `DISPLAY` and `XAUTHORITY` values into the Avenue MCP entry when they are set. Run setup from the same graphical desktop session you use to launch Claude so headed Chromium can access that display.
+
 1. Restart Claude Desktop.
 2. Sign in to Avenue in the browser window that opens.
 3. Once the server connects, ask Claude about your courses.
