@@ -24,7 +24,8 @@
     "avenue": "./build/index.js"
   },
   "scripts": {
-    "build": "tsc && node -e \"require('fs').chmodSync('build/index.js', '755')\""
+    "build": "tsc && node -e \"require('fs').chmodSync('build/index.js', '755')\"",
+    "setup": "npm run build && node build/setup.js"
   },
   "files": [
     "build"
