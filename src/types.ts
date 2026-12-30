@@ -55,8 +55,14 @@ export interface Assignment {
     Name?: string;
     DueDate?: string;
     CustomInstructions?: AssignmentInstructions;
+    Attachments: AssignmentAttachment[];
 }
 
 export interface AssignmentInstructions {
     Text?: string;
+}
+
+export interface AssignmentAttachment {
+    FileId?: number;
+    FileName?: string;
 }

@@ -170,6 +170,65 @@ function createServer(page: Page) {
     );
 
     server.registerTool(
+        "read-assignment-attachments",
+        {
+            description: "Reads the attachments of an assignment, given its course Id and assignment Id. Requires the Id of the course returned by list-all-courses and the Id of the assignment returned by list-all-assignments",
+            inputSchema: z.object({
+                courseId: z.string().trim().min(1).describe("Course Id"),
+                assignmentId: z.string().trim().min(1).describe("Assignment Id"),
+            }),
+        },
+        async ({ courseId, assignmentId }) => {
+            const reply = (text: string, isError = false) => ({
+                content: [{ type: "text" as const, text }],
+                isError,
+            });
+
+            if (!courseId || !assignmentId) return reply("Course Id or Assignment Id was not provided", true);
+
+            const assignment = await makeBrightspaceJsonRequest<Assignment>(
+                page,
+                BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/dropbox/folders/${assignmentId}`,
+            );
+            if (!assignment) return reply("Failed to retrieve assignment", true);
+
+            let assignmentText = formatAssignment(assignment);
+
+            for (const attachment of assignment.Attachments) {
+                const res = await makeBrightspaceFileRequest(
+                    page, 
+                    BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/dropbox/folders/${assignmentId}/attachments/${attachment.FileId}`
+                );
+                if (res) {
+                    let extractedFileText = null;
+                    if (res.bytes && res.contentType) {
+                        try {
+                            extractedFileText = await extractText(res.bytes, res.contentType);
+                        } catch (error) {
+                            console.error(`Failed to extract file text from attachment '${attachment.FileName}': ${String(error)}`);
+                            continue;
+                        }
+                    }
+                    
+                    if (extractedFileText) {
+                        if (res.fileName) {
+                            assignmentText += `\nExtracted File text for file '${res.fileName}' of type ${res.contentType}:\n\n`;
+                        } else {
+                            assignmentText += `\nExtracted File text for file of type ${res.contentType}:\n\n`;
+                        }
+                        assignmentText += `${extractedFileText}`;
+                    }
+                } else {
+                    console.error(`Failed to download attachment '${attachment.FileName}'.`);
+                    continue;
+                }   
+            }
+
+            return reply(assignmentText);
+        },
+    );
+
+    server.registerTool(
         "get-grades",
         {
             description: "Get the grades for a course, given its course Id. Requires the Id of the course returned by list-all-courses.",

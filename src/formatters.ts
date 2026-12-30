@@ -59,9 +59,11 @@ export function formatTopicDetails(topicDetails: TopicDetails) {
 
 export function formatAssignment(assignment: Assignment) {
     return [
-        `Id: ${assignment.Id}`,
-        `Name: ${assignment.Name}`,
-        `Due Date: ${assignment.DueDate}`,
-        `Instructions: ${assignment.CustomInstructions?.Text}`
+        `Id: ${assignment.Id || "Unknown"}`,
+        `Name: ${assignment.Name || "Unknown"}`,
+        `Due Date: ${assignment.DueDate || "Unknown"}`,
+        `Instructions: ${assignment.CustomInstructions?.Text || "Unknown"}`,
+        `Attachments:`,
+        ...assignment.Attachments.map((a) => `  Id: ${a.FileId || "Unknown"}, Name: ${a.FileName || "Unknown"}`),
     ].join("\n");
 }
