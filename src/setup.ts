@@ -10,7 +10,8 @@ const serverPath = path.join(currentDir, "../build/index.js");
 
 async function addServerToClaudeConfig(
     configPath: string,
-    serverPath: string
+    serverPath: string,
+    env?: Record<string, string>
 ) {
     console.log("Claude config path:", configPath);
     let config;
@@ -29,7 +30,8 @@ async function addServerToClaudeConfig(
 
     config.mcpServers.avenue = {
         "command": process.execPath,
-        "args": [serverPath]
+        "args": [serverPath],
+        ...(env ? { env } : {})
     }
 
     await mkdir(dirname(configPath), { recursive: true });
@@ -67,10 +69,17 @@ switch (platform) {
             "Claude",
             "claude_desktop_config.json"
         );
+        const displayEnv = Object.fromEntries(
+            (["DISPLAY", "XAUTHORITY"] as const)
+                .flatMap((name) => process.env[name] ? [[name, process.env[name] as string]] : [])
+        );
+        await addServerToClaudeConfig(claudeConfigFilePath, serverPath, displayEnv);
         break;
     default:
         console.log(`Unsupported OS: ${platform}`);
         process.exit(0);
 }
 
-await addServerToClaudeConfig(claudeConfigFilePath, serverPath);
+if (platform !== "linux") {
+    await addServerToClaudeConfig(claudeConfigFilePath, serverPath);
+}
