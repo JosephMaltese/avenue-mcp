@@ -1,4 +1,4 @@
-import {Course, CourseModule, CourseTopic, TopicDetails} from "./types.js";
+import {Assignment, Course, CourseModule, CourseTopic, TopicDetails} from "./types.js";
 
 export function formatCourse(course: Course): string {
     return [
@@ -54,5 +54,14 @@ export function formatTopicDetails(topicDetails: TopicDetails) {
         `LastModifiedDate: ${topicDetails.LastModifiedDate}`,
         `TopicType: ${topicDetails.TopicType}`,
         `Type: ${topicDetails.Type}`
+    ].join("\n");
+}
+
+export function formatAssignment(assignment: Assignment) {
+    return [
+        `Id: ${assignment.Id}`,
+        `Name: ${assignment.Name}`,
+        `Due Date: ${assignment.DueDate}`,
+        `Instructions: ${assignment.CustomInstructions?.Text}`
     ].join("\n");
 }
