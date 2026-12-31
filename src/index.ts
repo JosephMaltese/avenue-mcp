@@ -7,6 +7,7 @@ import {
     Assignment,
     CourseContentResponse,
     CourseListResponse,
+    CourseAnnouncement,
     CourseWrapper,
     Grade,
     TopicDetails
@@ -15,6 +16,7 @@ import {extractText} from "./extractors.js";
 import {
     formatAssignment,
     formatCourse,
+    formatCourseAnnouncement,
     formatCourseModule,
     formatTopicDetails
 } from "./formatters.js";
@@ -342,6 +344,33 @@ function createServer(page: Page) {
             return reply(topicDetailsText, false);
         },
     );
+
+    server.registerTool(
+        'read-course-announcements',
+        {
+            description: "Get a list of all the announcements for a given course, any any related attachment details. Requires the course Id returned by list-all-courses.",
+            inputSchema: z.object({
+                courseId: z.string().trim().min(1).describe("The Id of the course"),
+            }),
+        },
+        async ({ courseId }) => {
+            const reply = (text: string, isError: boolean = false) => ({
+                content: [{ type: "text" as const, text}],
+                isError,
+            });
+
+            if (!courseId) return reply("No course Id provided.", true);
+
+            const courseAnnouncementsResponse = await makeBrightspaceJsonRequest<CourseAnnouncement[]>(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/news/`);
+
+            if (!courseAnnouncementsResponse) return reply("Course announcements response is empty or invalid", true);
+
+            const formattedCourseAnnouncements = courseAnnouncementsResponse.map(formatCourseAnnouncement).join("\n");
+
+            const courseAnnouncementsText = `Formatted Course Announcements for courseId ${courseId}:\n\n${formattedCourseAnnouncements}`;
+            return reply(courseAnnouncementsText, false);
+        },
+    )
 
     return server;
 }

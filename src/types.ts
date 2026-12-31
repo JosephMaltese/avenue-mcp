@@ -64,3 +64,19 @@ export interface AssignmentAttachment {
     FileId?: number;
     FileName?: string;
 }
+
+export interface AssignmentAttachment {
+    FileId?: number;
+    FileName?: string;
+}
+
+export interface CourseAnnouncement {
+    Id?: number;
+    Attachments: AssignmentAttachment[];
+    CreatedDate?: string;
+    LastModifiedDate?: string;
+    Title?: string;
+    Body: {
+        Text?: string;
+    }
+}

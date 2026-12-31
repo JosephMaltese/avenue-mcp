@@ -1,4 +1,4 @@
-import {Assignment, Course, CourseModule, CourseTopic, TopicDetails} from "./types.js";
+import {Course, CourseAnnouncement, CourseModule, CourseTopic, TopicDetails} from "./types.js";
 
 export function formatCourse(course: Course): string {
     return [
@@ -65,5 +65,17 @@ export function formatAssignment(assignment: Assignment) {
         `Instructions: ${assignment.CustomInstructions?.Text || "Unknown"}`,
         `Attachments:`,
         ...assignment.Attachments.map((a) => `  Id: ${a.FileId || "Unknown"}, Name: ${a.FileName || "Unknown"}`),
+    ].join("\n");
+}
+
+export function formatCourseAnnouncement(announcement: CourseAnnouncement) {
+    return [
+        `Announcement Id: ${announcement.Id || "Unknown"}`,
+        `Attachments:`,
+        ...announcement.Attachments.map((a) => `  Id: ${a.FileId || "Unknown"}, Name: ${a.FileName || "Unknown"}`),
+        `Created Date: ${announcement.CreatedDate || "Unknown"}`,
+        `Last Modified Date: ${announcement.LastModifiedDate || "Unknown"}`,
+        `Title: ${announcement.Title || "Unknown"}`,
+        `Body: ${announcement.Body.Text || "Unknown"}`
     ].join("\n");
 }
