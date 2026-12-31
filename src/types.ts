@@ -54,12 +54,10 @@ export interface Assignment {
     Id?: number;
     Name?: string;
     DueDate?: string;
-    CustomInstructions?: AssignmentInstructions;
+    CustomInstructions?: {
+        Text?: string;
+    };
     Attachments: AssignmentAttachment[];
-}
-
-export interface AssignmentInstructions {
-    Text?: string;
 }
 
 export interface AssignmentAttachment {
