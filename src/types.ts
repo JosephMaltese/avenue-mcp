@@ -49,3 +49,18 @@ export interface TopicDetails {
     TopicType: number;
     Type: number;
 }
+
+export interface Assignment {
+    Id?: number;
+    Name?: string;
+    DueDate?: string;
+    CustomInstructions?: {
+        Text?: string;
+    };
+    Attachments: AssignmentAttachment[];
+}
+
+export interface AssignmentAttachment {
+    FileId?: number;
+    FileName?: string;
+}
