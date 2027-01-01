@@ -1,4 +1,4 @@
-import {Course, CourseAnnouncement, CourseModule, CourseTopic, TopicDetails} from "./types.js";
+import {Assignment, Course, CourseAnnouncement, CourseModule, CourseTopic, TopicDetails} from "./types.js";
 
 export function formatCourse(course: Course): string {
     return [

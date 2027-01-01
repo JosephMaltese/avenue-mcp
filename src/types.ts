@@ -65,11 +65,6 @@ export interface AssignmentAttachment {
     FileName?: string;
 }
 
-export interface AssignmentAttachment {
-    FileId?: number;
-    FileName?: string;
-}
-
 export interface CourseAnnouncement {
     Id?: number;
     Attachments: AssignmentAttachment[];

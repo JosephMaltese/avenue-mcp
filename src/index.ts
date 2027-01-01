@@ -40,7 +40,7 @@ async function openAvenue(): Promise<{ context: BrowserContext; page: Page }> {
 async function makeBrightspaceJsonRequest<T>(page: Page, url: string): Promise<T | null> {
 
     try {
-        return page.evaluate(async ({ url, headers}) => {
+        return await page.evaluate(async ({ url, headers}) => {
             console.error("URL:", url);
             const response = await fetch(url, { headers });
 
@@ -338,7 +338,7 @@ function createServer(page: Page) {
                 } else {
                     topicDetailsText += `\nExtracted File text for file of type ${contentType}:\n\n`;
                 }
-                topicDetailsText += `${extractedFileText}`;
+                topicDetailsText += extractedFileText;
             }
 
             return reply(topicDetailsText, false);
@@ -369,6 +369,61 @@ function createServer(page: Page) {
 
             const courseAnnouncementsText = `Formatted Course Announcements for courseId ${courseId}:\n\n${formattedCourseAnnouncements}`;
             return reply(courseAnnouncementsText, false);
+        },
+    )
+
+    server.registerTool(
+        'read-announcement-attachment',
+        {
+            description: "Get a specific attachment file for a given announcement. Requires the announcement Id and file Id returned by read-course-announcements and the courseId returned by list-all-courses.",
+            inputSchema: z.object({
+                courseId: z.string().trim().min(1).describe("Course Id"),
+                announcementId: z.string().trim().min(1).describe("Announcement Id"),
+                fileId: z.string().trim().min(1).describe("File Id")
+            }),
+        },
+        async ({ courseId, announcementId, fileId }) => {
+            const reply = (text: string, isError: boolean = false) => ({
+                content: [{ type: "text" as const, text}],
+                isError,
+            });
+
+            if (!announcementId || !fileId) return reply("fileId or announcementId not provided.", true);
+
+            let announcementFileBytes = null;
+            let contentType = null;
+            let fileName = null;
+
+            const fileData = await makeBrightspaceFileRequest(page, BRIGHTSPACE_BASE_URL + `/d2l/api/le/1.100/${courseId}/news/${announcementId}/attachments/${fileId}`);
+            if (fileData) {
+                announcementFileBytes = fileData.bytes;
+                contentType = fileData.contentType;
+                fileName = fileData.fileName;
+            } else {
+                return reply("Failed to download the announcement attachment file.", true);
+            }
+
+            let extractedFileText = null;
+            if (announcementFileBytes && contentType) {
+                try {
+                    extractedFileText = await extractText(announcementFileBytes, contentType);
+                } catch (error) {
+                    return reply(
+                        `Failed to extract file text: ${String(error)}`,
+                        true
+                    );
+                }
+            }
+
+            let attachmentFileText = "";
+            if (fileName) {
+                attachmentFileText += `\nExtracted File text for file '${fileName}' of type ${contentType}:\n\n`;
+            } else {
+                attachmentFileText += `\nExtracted File text for file of type ${contentType}:\n\n`;
+            }
+            attachmentFileText += extractedFileText;
+
+            return reply(attachmentFileText, false);
         },
     )
 
