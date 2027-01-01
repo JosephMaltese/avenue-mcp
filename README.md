@@ -1,6 +1,6 @@
 # Avenue MCP
 
-An MCP server for McMaster University's Avenue to Learn (Brightspace). It gives Claude Desktop tools to list courses, check grades, browse course content, and read files from course topics.
+An MCP server for McMaster University's Avenue to Learn (Brightspace). It gives Claude Desktop tools to list courses, check grades, browse course content, and read files from course topics and assignments.
 
 ## Features
 
@@ -10,8 +10,11 @@ An MCP server for McMaster University's Avenue to Learn (Brightspace). It gives 
 | `get-grades` | `courseId` | Grade names and displayed grades for a course |
 | `get-course-content` | `courseId` | A course outline with modules, topics, and topic IDs |
 | `read-course-topic` | `courseId`, `topicId` | Topic details and extracted text for supported files |
+| `list-all-assignments` | `courseId` | Assignment names, IDs, due dates, instructions, and attachment names and IDs for a course |
+| `read-assignment-attachments` | `courseId`, `assignmentId` | Assignment details and extracted text from supported attachments |
 
 Claude can use the course IDs from the course list and the topic IDs from the outline to retrieve specific materials.
+It can also use the assignment IDs from `list-all-assignments` to read assignment attachments for the same course.
 
 ## Requirements
 
@@ -49,10 +52,12 @@ The setup script adds or updates the `avenue` entry in the existing `mcpServers`
 - “Show me my grades for this course.”
 - “Show me the modules and topics in this course.”
 - “Read the lecture notes for this topic and summarize them.”
+- “List the assignments and due dates for this course.”
+- “Read the attachments for this assignment and summarize the instructions.”
 
 ## How it works
 
-The server runs locally over MCP's standard input and output transport. Playwright opens a browser for the Avenue sign-in session. The tools request course information from Brightspace and format the results for Claude. For file topics, the server downloads the file and extracts its text when the format is supported.
+The server runs locally over MCP's standard input and output transport. Playwright opens a browser for the Avenue sign-in session. The tools request course information from Brightspace and format the results for Claude. For file topics and assignment attachments, the server downloads files and extracts text when the format is supported.
 
 ### Supported file formats
 
