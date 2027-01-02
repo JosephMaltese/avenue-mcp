@@ -1,6 +1,6 @@
 # Avenue MCP
 
-An MCP server for McMaster University's Avenue to Learn (Brightspace). It gives Claude Desktop tools to list courses, check grades, browse course content, and read files from course topics and assignments.
+An MCP server for McMaster University's Avenue to Learn (Brightspace). It gives Claude Desktop tools to list courses, check grades, browse course content, and read announcements and attachments.
 
 ## Features
 
@@ -12,9 +12,12 @@ An MCP server for McMaster University's Avenue to Learn (Brightspace). It gives 
 | `read-course-topic` | `courseId`, `topicId` | Topic details and extracted text for supported files |
 | `list-all-assignments` | `courseId` | Assignment names, IDs, due dates, instructions, and attachment names and IDs for a course |
 | `read-assignment-attachments` | `courseId`, `assignmentId` | Assignment details and extracted text from supported attachments |
+| `read-course-announcements` | `courseId` | Course announcements with their IDs, text, and attachment details |
+| `read-announcement-attachment` | `courseId`, `announcementId`, `fileId` | Extracted text from a supported announcement attachment |
 
 Claude can use the course IDs from the course list and the topic IDs from the outline to retrieve specific materials.
 It can also use the assignment IDs from `list-all-assignments` to read assignment attachments for the same course.
+To read an announcement attachment, Claude can get the announcement and file IDs from `read-course-announcements` and use them with the same course ID.
 
 ## Requirements
 
@@ -56,6 +59,8 @@ On Linux, setup also copies the current `DISPLAY` and `XAUTHORITY` values into t
 - “Read the lecture notes for this topic and summarize them.”
 - “List the assignments and due dates for this course.”
 - “Read the attachments for this assignment and summarize the instructions.”
+- “Show me the announcements for this course.”
+- “Read the attachment on the latest announcement and summarize it.”
 
 ## How it works
 
